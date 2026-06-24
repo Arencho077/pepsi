@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, X, ChevronLeft, Search } from "lucide-react";
+import { checkAgent, listMyRequests, createRequest, subscribe, DEMO } from "./api";
 
 // ── Design tokens ────────────────────────────────────────────────────────────
 const C = {
@@ -27,12 +28,6 @@ const CT = {
   backdated_order_change: "Հետին ամսաթիվով պատվերի փոփոխություն",
   other:                  "Այլ",
 };
-
-// Demo data only — replace with a real GET /my-requests call (see README).
-const INIT_REQUESTS = [
-  { id:"1", request_id:"REQ-000001", date:"23/06/2026", time:"09:15", agent:"X1", smartcode:"SM001234", change_type:"quantity_change", status:"new" },
-  { id:"2", request_id:"REQ-000003", date:"22/06/2026", time:"14:10", agent:"X1", smartcode:"SM009012", change_type:"backdated_order_change", status:"completed" },
-];
 
 // ── Shared primitives ────────────────────────────────────────────────────────
 const Bg = () => (
@@ -65,8 +60,59 @@ const Badge = ({status}) => {
 const inp = (extra={}) => ({width:"100%",padding:"11px 14px",borderRadius:10,border:`1.5px solid ${C.g200}`,fontSize:14,color:C.g900,background:"white",outline:"none",boxSizing:"border-box",...extra});
 const lbl = {fontSize:11,fontWeight:700,color:C.g700,display:"block",marginBottom:6,textTransform:"uppercase",letterSpacing:"0.05em"};
 
+// ── Плашка демо-режима (когда база ещё не подключена) ────────────────────────
+const DemoBanner = () => (
+  <div style={{position:"fixed",bottom:14,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"rgba(17,24,39,.92)",color:"white",padding:"9px 16px",borderRadius:999,fontSize:12,fontWeight:600,boxShadow:"0 6px 20px rgba(0,0,0,.25)",display:"flex",alignItems:"center",gap:8,maxWidth:"92vw",textAlign:"center"}}>
+    <span>🟡 ДЕМО-режим — данные не сохраняются. Войди по коду <b>X1</b>. Для реальной работы подключи базу (ИНСТРУКЦИЯ.md).</span>
+  </div>
+);
+const AgentGate = ({onEnter}) => {
+  const [code,setCode] = useState("");
+  const [err,setErr]   = useState("");
+  const [busy,setBusy] = useState(false);
+  const go = async () => {
+    const c = code.trim().toUpperCase();
+    if(!c){ setErr("Մուտքագրեք ձեր կոդը"); return; }
+    setErr(""); setBusy(true);
+    const data = await checkAgent(c);
+    setBusy(false);
+    if(!data){ setErr("Այդ կոդը գոյություն չունի"); return; }
+    if(data.status!=="active"){ setErr("Այս կոդն անջատված է"); return; }
+    localStorage.setItem("agent_code", c);
+    onEnter(c);
+  };
+  return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20,position:"relative"}}>
+      <Bg/>
+      <div style={{width:"100%",maxWidth:380,display:"flex",flexDirection:"column",alignItems:"center",gap:18}}>
+        <PepsiGlobe size={56}/>
+        <div style={{textAlign:"center"}}>
+          <div style={{fontSize:22,fontWeight:800,color:C.blueDark}}>Pepsi Armenia</div>
+          <div style={{fontSize:12,color:C.g400,marginTop:2}}>Order Change Management System</div>
+        </div>
+        <Card style={{width:"100%",padding:26}}>
+          <label style={lbl}>Ձեր գործակալի կոդը</label>
+          <input
+            value={code}
+            onChange={e=>setCode(e.target.value)}
+            onKeyDown={e=>e.key==="Enter"&&go()}
+            placeholder="X1"
+            autoFocus
+            style={{...inp({textAlign:"center",fontSize:22,fontWeight:700,letterSpacing:"0.1em"}),borderColor:err?C.red2:C.g200}}
+          />
+          {err&&<div style={{fontSize:12,color:C.red2,marginTop:8,textAlign:"center"}}>{err}</div>}
+          <button onClick={go} disabled={busy} style={{width:"100%",marginTop:16,padding:14,borderRadius:12,background:busy?C.g300:`linear-gradient(135deg,${C.blue},${C.blueDark})`,color:"white",fontWeight:700,fontSize:16,border:"none",cursor:busy?"default":"pointer"}}>
+            {busy?"⏳":"Մուտք"}
+          </button>
+          <div style={{fontSize:11,color:C.g400,marginTop:12,textAlign:"center"}}>Կոդը կհիշվի այս հեռախոսում</div>
+        </Card>
+      </div>
+    </div>
+  );
+};
+
 // ── Agent Home ───────────────────────────────────────────────────────────────
-const AgentHome = ({onNew, onHistory}) => {
+const AgentHome = ({agentCode, onNew, onHistory, onLogout}) => {
   const now = new Date();
   return (
     <div style={{minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:20,position:"relative"}}>
@@ -79,7 +125,7 @@ const AgentHome = ({onNew, onHistory}) => {
         </div>
         <Card style={{width:"100%",padding:"18px 22px"}}>
           <div style={{fontSize:11,color:C.g400,textTransform:"uppercase",fontWeight:700,letterSpacing:"0.06em"}}>Sales Agent</div>
-          <div style={{fontSize:30,fontWeight:800,color:C.blue,marginTop:2}}>X1</div>
+          <div style={{fontSize:30,fontWeight:800,color:C.blue,marginTop:2}}>{agentCode}</div>
           <div style={{fontSize:13,color:C.g500,marginTop:2}}>{now.toLocaleDateString("hy-AM",{weekday:"long",year:"numeric",month:"long",day:"numeric"})}</div>
           <div style={{fontSize:30,fontWeight:300,color:C.g700,letterSpacing:"0.05em",marginTop:4}}>{now.toLocaleTimeString("hy-AM",{hour:"2-digit",minute:"2-digit"})}</div>
         </Card>
@@ -89,13 +135,16 @@ const AgentHome = ({onNew, onHistory}) => {
         <button onClick={onHistory} style={{width:"100%",padding:13,borderRadius:12,background:"rgba(255,255,255,.85)",color:C.blue,fontWeight:600,fontSize:15,border:`1.5px solid ${C.blue}`,cursor:"pointer"}}>
           📋 Իմ հայտերը
         </button>
+        <button onClick={onLogout} style={{background:"none",border:"none",color:C.g400,fontSize:12,cursor:"pointer",marginTop:2}}>
+          Փոխել կոդը
+        </button>
       </div>
     </div>
   );
 };
 
 // ── Agent Form (Նոր հայտ) ──────────────────────────────────────────────────
-const AgentForm = ({onBack, requests, setRequests}) => {
+const AgentForm = ({agentCode, onBack}) => {
   const [f, setF] = useState({smartcode:"",change_type:"",bd_date:"",other_type:"",order_value:"",products:[{id:1,name:"",qty:""}],reason:""});
   const [err, setErr] = useState({});
   const [step, setStep] = useState("form");
@@ -114,15 +163,27 @@ const AgentForm = ({onBack, requests, setRequests}) => {
     setErr(e); return !Object.keys(e).length;
   };
 
-  // Replace the body of submit() with a real POST /requests call. See README.md.
-  const submit = () => {
+  // Отправляем заявку на backend (POST /api/requests). Сервер проверит данные,
+  // сохранит в PostgreSQL и уведомит дашборд.
+  const submit = async () => {
     if(!validate()) return;
     setStep("loading");
-    setTimeout(()=>{
-      const nid = `REQ-${String(requests.length+1).padStart(6,"0")}`;
-      setRequests(p=>[{id:String(p.length+1),request_id:nid,date:new Date().toLocaleDateString("en-GB"),time:new Date().toLocaleTimeString("hy-AM",{hour:"2-digit",minute:"2-digit"}),agent:"X1",smartcode:f.smartcode,change_type:f.change_type,order_value:f.order_value,products:f.products.filter(x=>x.name.trim()&&x.qty).map(x=>({name:x.name,qty:parseInt(x.qty)})),reason:f.reason,status:"new"},...p]);
-      setStep("done");
-    },1400);
+    const res = await createRequest({
+      agent: agentCode,
+      smartcode: f.smartcode.trim(),
+      change_type: f.change_type,
+      bd_date: f.bd_date || null,
+      other_type: f.other_type || null,
+      order_value: f.order_value || null,
+      products: f.products.filter(x=>x.name.trim()&&x.qty).map(x=>({name:x.name,qty:parseInt(x.qty)})),
+      reason: f.reason,
+    });
+    if(!res.ok){
+      setStep("form");
+      alert("Չհաջողվեց ուղարկել հայտը։ Ստուգեք ինտերնետը և փորձեք կրկին։");
+      return;
+    }
+    setStep("done");
   };
 
   if(step==="done") return (
@@ -153,12 +214,12 @@ const AgentForm = ({onBack, requests, setRequests}) => {
           <button onClick={onBack} style={{background:"rgba(255,255,255,.8)",border:`1px solid ${C.g200}`,borderRadius:10,padding:8,cursor:"pointer",display:"flex"}}><ChevronLeft size={18} color={C.g700}/></button>
           <div>
             <div style={{fontSize:20,fontWeight:800,color:C.g900}}>Նոր Հայտ</div>
-            <div style={{fontSize:12,color:C.g400}}>X1 · {new Date().toLocaleDateString("hy-AM")}</div>
+            <div style={{fontSize:12,color:C.g400}}>{agentCode} · {new Date().toLocaleDateString("hy-AM")}</div>
           </div>
         </div>
         <Card style={{padding:24,display:"flex",flexDirection:"column",gap:18}}>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-            <div><label style={lbl}>Գործակալի կոդ</label><input disabled value="X1" style={inp({background:C.g50,color:C.g500})}/></div>
+            <div><label style={lbl}>Գործակալի կոդ</label><input disabled value={agentCode} style={inp({background:C.g50,color:C.g500})}/></div>
             <div><label style={lbl}>Ամսաթիվ</label><input disabled value={new Date().toLocaleDateString("hy-AM")} style={inp({background:C.g50,color:C.g500})}/></div>
           </div>
           <div>
@@ -233,9 +294,9 @@ const AgentForm = ({onBack, requests, setRequests}) => {
 };
 
 // ── Agent History (Իմ հայտերը) ─────────────────────────────────────────────
-const AgentHistory = ({onBack, requests}) => {
+const AgentHistory = ({agentCode, onBack, requests, loading}) => {
   const [q,setQ] = useState("");
-  const mine = requests.filter(r=>r.agent==="X1"&&(!q||r.request_id.toLowerCase().includes(q.toLowerCase())));
+  const mine = requests.filter(r=>!q||r.request_id?.toLowerCase().includes(q.toLowerCase()));
   return (
     <div style={{minHeight:"100vh",padding:20,position:"relative"}}>
       <Bg/>
@@ -244,7 +305,7 @@ const AgentHistory = ({onBack, requests}) => {
           <button onClick={onBack} style={{background:"rgba(255,255,255,.8)",border:`1px solid ${C.g200}`,borderRadius:10,padding:8,cursor:"pointer",display:"flex"}}><ChevronLeft size={18} color={C.g700}/></button>
           <div>
             <div style={{fontSize:20,fontWeight:800,color:C.g900}}>Իմ հայտերը</div>
-            <div style={{fontSize:12,color:C.g400}}>X1 · {mine.length} requests</div>
+            <div style={{fontSize:12,color:C.g400}}>{agentCode} · {mine.length} requests</div>
           </div>
         </div>
         <div style={{position:"relative",marginBottom:14}}>
@@ -252,7 +313,8 @@ const AgentHistory = ({onBack, requests}) => {
           <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search REQ ID…" style={inp({paddingLeft:38,background:"rgba(255,255,255,.8)"})}/>
         </div>
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          {mine.length===0&&<Card style={{padding:48,textAlign:"center"}}><div style={{fontSize:38,marginBottom:10}}>📭</div><div style={{color:C.g400,fontWeight:500}}>No requests yet</div></Card>}
+          {loading&&<Card style={{padding:40,textAlign:"center",color:C.g400}}>⏳ Բեռնում…</Card>}
+          {!loading&&mine.length===0&&<Card style={{padding:48,textAlign:"center"}}><div style={{fontSize:38,marginBottom:10}}>📭</div><div style={{color:C.g400,fontWeight:500}}>No requests yet</div></Card>}
           {mine.map(r=>(
             <Card key={r.id} style={{padding:"14px 18px"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
@@ -276,10 +338,31 @@ const AgentHistory = ({onBack, requests}) => {
 
 // ── Root: this whole file IS the Sales Agent link ──────────────────────────
 export default function App() {
+  const [agentCode, setAgentCode] = useState(() => localStorage.getItem("agent_code") || "");
   const [page, setPage] = useState("home");
-  const [requests, setRequests] = useState(INIT_REQUESTS);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  if (page === "form")    return <AgentForm    onBack={()=>setPage("home")} requests={requests} setRequests={setRequests}/>;
-  if (page === "history") return <AgentHistory onBack={()=>setPage("home")} requests={requests}/>;
-  return <AgentHome onNew={()=>setPage("form")} onHistory={()=>setPage("history")}/>;
+  // Грузим заявки этого агента с backend и подписываемся на real-time обновления.
+  useEffect(() => {
+    if (!agentCode) return;
+    let active = true;
+    const load = async () => {
+      const data = await listMyRequests(agentCode);
+      if (active) { setRequests(data); setLoading(false); }
+    };
+    load();
+    const unsub = subscribe(load);
+    return () => { active = false; unsub && unsub(); };
+  }, [agentCode]);
+
+  const logout = () => { localStorage.removeItem("agent_code"); setAgentCode(""); setPage("home"); };
+
+  let screen;
+  if (!agentCode) screen = <AgentGate onEnter={(c)=>{setLoading(true);setAgentCode(c);}}/>;
+  else if (page === "form")    screen = <AgentForm    agentCode={agentCode} onBack={()=>setPage("home")}/>;
+  else if (page === "history") screen = <AgentHistory agentCode={agentCode} onBack={()=>setPage("home")} requests={requests} loading={loading}/>;
+  else screen = <AgentHome agentCode={agentCode} onNew={()=>setPage("form")} onHistory={()=>setPage("history")} onLogout={logout}/>;
+
+  return (<>{DEMO && <DemoBanner/>}{screen}</>);
 }

@@ -6,34 +6,31 @@ them from a dashboard.
 
 ## Status
 
-This is a **frontend-only prototype** with realistic UI and demo data. There is
-**no backend yet** — nothing submitted is actually saved anywhere persistent.
-That's the main thing to build next (see "What's left to do" below).
+Full stack собран: **backend (Node.js + Express + PostgreSQL + Socket.IO + JWT)** + два фронтенда.
+Поток: агент отправляет заявку → `POST /api/requests` → сервер проверяет и сохраняет в PostgreSQL →
+уведомление админам → дашборд обновляется real-time.
+
+➡️ **Чтобы запустить — следуй файлу [`ИНСТРУКЦИЯ.md`](ИНСТРУКЦИЯ.md)** (пошагово, для нетехнических людей).
 
 ## Repo layout
 
-This is two **completely separate apps**, deployed to two separate URLs, by
-deliberate design — sales agents should never see or reach the management
-side and vice versa:
-
 ```
 pepsi-ocm/
-├── sales-agent/             ← what Sales Agents use on their phones
-│   └── (full setup/run/deploy instructions in its own README.md)
-├── management-dashboard/    ← what office staff use to manage requests
-└── original-combined-demo.jsx
-    (the very first single-file version both apps were split out of —
-     kept only for reference, not part of either real app)
+├── backend/                ← сервер: API, PostgreSQL, real-time (Node.js + Express)
+├── sales-agent/            ← сайт для Sales Agent (телефон)
+├── management-dashboard/   ← сайт для офиса
+└── original-combined-demo.jsx   (первая версия, только для справки)
 ```
 
-Each subfolder is its own independent Vite + React project — own
-`package.json`, own `npm install`, own deploy.
+`backend/` — Node-проект; `sales-agent/` и `management-dashboard/` — независимые Vite + React проекты.
+У каждого свой `package.json` и `npm install`.
 
 ## Quick start
 
 ```bash
-cd sales-agent && npm install && npm run dev        # localhost:5173
-cd management-dashboard && npm install && npm run dev  # localhost:5173 (run separately)
+cd backend && npm install && npm start                  # http://localhost:4000 (нужен DATABASE_URL в .env)
+cd sales-agent && npm install && npm run dev            # localhost:5173
+cd management-dashboard && npm install && npm run dev   # localhost:5174
 ```
 
 ## Design decisions already made (please keep these)
@@ -46,24 +43,15 @@ cd management-dashboard && npm install && npm run dev  # localhost:5173 (run sep
   a deliberate readability fix, don't reintroduce shortened labels there.
 - Sales Agent's Send/Cancel buttons are **icon-only emoji** (✅ / ❌), no text.
 
-## What's left to do
+## What's left / done
 
-This was scoped from a much larger original spec (full spec context: real
-sales reps need to log order changes faster than calling/texting the office).
-Backend and infra were never built. In priority order:
+Готово: backend API, PostgreSQL, real-time (Socket.IO), вход офиса (JWT), идентификация
+агента по коду, серверная валидация, CSV-экспорт.
 
-1. **Backend API** — Node.js + PostgreSQL, matching the endpoints sketched in
-   `sales-agent/README.md` (`POST /requests`, `GET /my-requests`, etc.) and a
-   parallel set for the dashboard (`PATCH /requests/:id`, `GET /dashboard/stats`...).
-2. **Real-time updates** on the dashboard (WebSocket) so new requests appear
-   without a refresh.
-3. **Sales Agent device identification** — remember the agent's code on the
-   device after first entry (see `sales-agent/README.md` for the approach).
-4. **Office login** — currently `management-dashboard`'s login screen accepts
-   anything; needs real email/password + JWT auth.
-5. **Excel/CSV export** — UI hooks exist on the Requests page, not wired to
-   anything yet.
-6. PWA install support for the Sales Agent app (manifest + service worker).
+Можно доработать дальше:
+- PWA для сайта агента (manifest + service worker).
+- Доп. бизнес-правила на сервере (авто-назначение, email-уведомления).
+- Деплой 3 частей в интернет (см. ИНСТРУКЦИЯ.md, шаг 6).
 
 ## Sharing/continuing this project
 

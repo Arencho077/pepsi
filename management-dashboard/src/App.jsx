@@ -1,6 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Bell, Home, FileText, BarChart2, Users, Settings, LogOut, Search, Plus, X, Clock, Shield, Activity, Menu, CheckCircle, Download } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from "recharts";
+import {
+  DEMO, login, logout, currentUser,
+  listRequests, updateStatus, addComment as apiAddComment,
+  listAgents, addAgent as apiAddAgent, toggleAgent,
+  listAdmins, listNotifications, subscribe,
+} from "./api";
 
 const C = {
   blue:"#005BBC", blueDark:"#003F8A", blueLight:"#EBF3FF",
@@ -28,32 +34,17 @@ const CT = {
   other:                  "Այլ",
 };
 
-const INIT_REQUESTS = [
-  { id:"1", request_id:"REQ-000001", date:"23/06/2026", time:"09:15", agent:"X1", smartcode:"SM001234", change_type:"quantity_change",        order_value:"150,000 AMD", products:[{name:"Water",qty:24},{name:"Pepsi",qty:12}], reason:"Հաճ. ուզ. ավ. ջրի քանակ, պ. Pepsi-ն",   status:"new",         last_updated:"23/06 09:15", comments:[],                                                                   timeline:[{a:"Ստեղծ.",b:"X1",t:"09:15"}] },
-  { id:"2", request_id:"REQ-000002", date:"23/06/2026", time:"10:23", agent:"X2", smartcode:"SM005678", change_type:"order_removal",          order_value:"85,000 AMD",  products:[{name:"Mirinda",qty:6}],                      reason:"Հաճ. չ. պ.",                              status:"in_progress", last_updated:"23/06 11:00", comments:[{id:"c1",text:"Warehouse informed",author:"Admin",at:"11:00"}],   timeline:[{a:"Ստեղծ.",b:"X2",t:"10:23"},{a:"→ Ընթ.",b:"Admin",t:"11:00"}] },
-  { id:"3", request_id:"REQ-000003", date:"22/06/2026", time:"14:10", agent:"X1", smartcode:"SM009012", change_type:"backdated_order_change", order_value:"200,000 AMD", products:[{name:"Pepsi",qty:48},{name:"7UP",qty:24}],    reason:"Պ. ուղ. սխ. ամ.",                          status:"completed",   last_updated:"22/06 16:00", comments:[{id:"c2",text:"Finance approved.",author:"Owner",at:"16:00"}],    timeline:[{a:"Ստեղծ.",b:"X1",t:"14:10"},{a:"→ Ավ.",b:"Owner",t:"16:00"}] },
-  { id:"4", request_id:"REQ-000004", date:"22/06/2026", time:"11:30", agent:"X3", smartcode:"SM003456", change_type:"customer_info_change",   order_value:"",            products:[],                                            reason:"Հաճ. հ. փ.",                               status:"rejected",    last_updated:"22/06 13:00", comments:[{id:"c3",text:"Insufficient info.",author:"Admin",at:"13:00"}],    timeline:[{a:"Ստեղծ.",b:"X3",t:"11:30"},{a:"→ Մ.",b:"Admin",t:"13:00"}] },
-  { id:"5", request_id:"REQ-000005", date:"21/06/2026", time:"08:45", agent:"X2", smartcode:"SM007890", change_type:"other",                  order_value:"50,000 AMD",  products:[{name:"Aqua",qty:36}],                        reason:"Ոչ ստ. ժ. ա.",                             status:"cancelled",   last_updated:"21/06 12:00", comments:[],                                                                   timeline:[{a:"Ստեղծ.",b:"X2",t:"08:45"}] },
-];
-
-const AGENTS = [
-  { code:"X1", name:"Aram Sargsyan",       region:"Yerevan",  phone:"+37491111111", status:"active",   requests:28 },
-  { code:"X2", name:"Lusine Karapetyan",   region:"Gyumri",   phone:"+37493222222", status:"active",   requests:19 },
-  { code:"X3", name:"Vardan Hovhannisyan", region:"Vanadzor", phone:"+37494333333", status:"inactive", requests:10 },
-];
-const ADMINS = [
-  { id:"1", email:"owner@pepsi.am", role:"owner",  name:"Armen Petrosyan" },
-  { id:"2", email:"admin@pepsi.am", role:"admin",  name:"Narek Hakobyan"  },
-  { id:"3", email:"view@pepsi.am",  role:"viewer", name:"Ani Grigoryan"   },
-];
-const INIT_NOTIFS = [
-  { id:"1", text:"REQ-000001 — New from X1",         time:"09:15",  read:false },
-  { id:"2", text:"REQ-000002 — Status: In Progress", time:"11:00",  read:false },
-  { id:"3", text:"REQ-000003 — Marked Complete",     time:"Jun 22", read:true  },
-];
+// Демо-данные только для верхних графиков "по неделям/месяцам" (агрегаты по времени).
+// Таблицы, статусы и агенты — реальные, из базы.
 const WEEKLY  = [{d:"Երկ",r:8,c:5},{d:"Երե",r:12,c:9},{d:"Չոր",r:6,c:4},{d:"Հնգ",r:15,c:11},{d:"Ուր",r:10,c:7},{d:"Շաբ",r:4,c:3},{d:"Կիր",r:2,c:2}];
-const PIE_D   = [{name:"Նոր",v:30,color:C.blue},{name:"Ընթ.",v:25,color:C.amber},{name:"Ավ.",v:35,color:C.green},{name:"Մ.",v:7,color:C.red2},{name:"Չ.",v:3,color:C.g500}];
 const MONTHLY = [{m:"Հնվ",v:45},{m:"Փտ",v:62},{m:"Մրտ",v:78},{m:"Ապ",v:55},{m:"Մայ",v:91},{m:"Հու",v:57}];
+
+// Распределение по статусам считаем из реальных заявок.
+const statusPie = (requests) => {
+  const order = ["new","in_progress","completed","rejected","cancelled"];
+  return order.map(k=>({ name:STATUS[k].label, v:requests.filter(r=>r.status===k).length, color:STATUS[k].color }))
+              .filter(x=>x.v>0);
+};
 
 // ── Shared primitives ──────────────────────────────────────────────────────────
 const Bg = () => (
@@ -86,10 +77,27 @@ const Badge = ({status}) => {
 const inp = (extra={}) => ({width:"100%",padding:"11px 14px",borderRadius:10,border:`1.5px solid ${C.g200}`,fontSize:14,color:C.g900,background:"white",outline:"none",boxSizing:"border-box",...extra});
 const lbl = {fontSize:11,fontWeight:700,color:C.g700,display:"block",marginBottom:6,textTransform:"uppercase",letterSpacing:"0.05em"};
 
-// ── Login ──────────────────────────────────────────────────────────────────────
-const LoginPage = ({onLogin}) => {
+// ── Плашка демо-режима (когда база ещё не подключена) ────────────────────────
+const DemoBanner = () => (
+  <div style={{position:"fixed",bottom:14,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"rgba(17,24,39,.92)",color:"white",padding:"9px 16px",borderRadius:999,fontSize:12,fontWeight:600,boxShadow:"0 6px 20px rgba(0,0,0,.25)",maxWidth:"92vw",textAlign:"center"}}>
+    🟡 ДЕМО-режим — данные не сохраняются. Войти можно с любым паролем. Для реальной работы подключи базу (ИНСТРУКЦИЯ.md).
+  </div>
+);
+
+// ── Login (реальный вход офиса через backend, JWT) ──────────────────────────────
+const LoginPage = ({ onLogin }) => {
+  const [email, setEmail]   = useState("owner@pepsi.am");
+  const [pw, setPw]         = useState("");
   const [loading, setLoading] = useState(false);
-  const go = () => { setLoading(true); setTimeout(()=>{ setLoading(false); onLogin(); }, 900); };
+  const [err, setErr]       = useState("");
+  const go = async () => {
+    if(!pw){ setErr("Введите пароль"); return; }
+    setErr(""); setLoading(true);
+    const res = await login(email.trim(), pw);
+    setLoading(false);
+    if(!res.ok){ setErr(res.error || "Неверный email или пароль"); return; }
+    onLogin(res.user);
+  };
   return (
     <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20,position:"relative"}}>
       <Bg/>
@@ -101,20 +109,20 @@ const LoginPage = ({onLogin}) => {
         </div>
         <div style={{background:C.blueLight,borderRadius:10,padding:"10px 14px",marginBottom:22,display:"flex",alignItems:"center",gap:8}}>
           <Shield size={15} color={C.blue}/>
-          <span style={{fontSize:12,color:C.blue,fontWeight:700}}>Owner Access — All Permissions Granted</span>
+          <span style={{fontSize:12,color:C.blue,fontWeight:700}}>Только для сотрудников офиса</span>
         </div>
         <div style={{display:"flex",flexDirection:"column",gap:14}}>
-          <div><label style={lbl}>Email</label><input defaultValue="owner@pepsi.am" style={inp()}/></div>
-          <div><label style={lbl}>Password</label><input type="password" defaultValue="••••••••" style={inp()}/></div>
+          <div><label style={lbl}>Email</label><input value={email} onChange={e=>setEmail(e.target.value)} style={inp()}/></div>
+          <div><label style={lbl}>Password</label><input type="password" value={pw} onChange={e=>setPw(e.target.value)} onKeyDown={e=>e.key==="Enter"&&go()} placeholder="••••••••" style={inp()}/></div>
+          {err&&<div style={{fontSize:12,color:C.red2}}>{err}</div>}
           <button onClick={go} disabled={loading} style={{padding:14,borderRadius:10,background:loading?C.g300:`linear-gradient(135deg,${C.blue},${C.blueDark})`,color:"white",fontWeight:700,fontSize:15,border:"none",cursor:loading?"default":"pointer",boxShadow:loading?"none":"0 4px 14px rgba(0,91,188,.3)",marginTop:4,transition:"all .2s"}}>
-            {loading?"🔄 Logging in…":"🔐 Login as Owner"}
+            {loading?"🔄 Logging in…":"🔐 Login"}
           </button>
         </div>
       </Card>
     </div>
   );
 };
-
 
 // ── Dashboard Overview ─────────────────────────────────────────────────────────
 const StatCard = ({icon,label,value,sub,color,bg}) => (
@@ -129,17 +137,19 @@ const StatCard = ({icon,label,value,sub,color,bg}) => (
 );
 
 const OverviewPage = ({requests}) => {
-  const today     = requests.filter(r=>r.date==="23/06/2026");
+  const todayStr  = new Date().toLocaleDateString("en-GB");
+  const today     = requests.filter(r=>r.date===todayStr);
   const pending   = requests.filter(r=>r.status==="new");
   const completed = requests.filter(r=>r.status==="completed");
   const inProg    = requests.filter(r=>r.status==="in_progress");
+  const pie       = statusPie(requests);
   return (
     <div style={{display:"flex",flexDirection:"column",gap:22}}>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:14}}>
-        <StatCard icon={<FileText size={20} color={C.blue}/>}    label="Today's Requests" value={today.length}     sub="↑ 2 from yesterday"   color={C.green} bg={C.blueLight}/>
-        <StatCard icon={<Clock size={20} color={C.amber}/>}      label="Pending"          value={pending.length}   sub="Needs attention"      color={C.amber} bg={C.amberBg}/>
-        <StatCard icon={<CheckCircle size={20} color={C.green}/>}label="Completed"        value={completed.length} sub="58% completion rate"  color={C.green} bg={C.greenBg}/>
-        <StatCard icon={<Activity size={20} color={C.blue}/>}    label="In Progress"      value={inProg.length}    sub="Active now"           color={C.blue}  bg={C.blueLight}/>
+        <StatCard icon={<FileText size={20} color={C.blue}/>}    label="Today's Requests" value={today.length}     sub="за сегодня"        color={C.green} bg={C.blueLight}/>
+        <StatCard icon={<Clock size={20} color={C.amber}/>}      label="Pending"          value={pending.length}   sub="Needs attention"   color={C.amber} bg={C.amberBg}/>
+        <StatCard icon={<CheckCircle size={20} color={C.green}/>}label="Completed"        value={completed.length} sub="завершено"         color={C.green} bg={C.greenBg}/>
+        <StatCard icon={<Activity size={20} color={C.blue}/>}    label="In Progress"      value={inProg.length}    sub="Active now"        color={C.blue}  bg={C.blueLight}/>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:16}}>
         <Card style={{padding:24}}>
@@ -159,17 +169,17 @@ const OverviewPage = ({requests}) => {
           <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Status</div>
           <ResponsiveContainer width="100%" height={200}>
             <PieChart>
-              <Pie data={PIE_D} dataKey="v" cx="50%" cy="50%" outerRadius={76} innerRadius={42}>
-                {PIE_D.map((e,i)=><Cell key={i} fill={e.color}/>)}
+              <Pie data={pie.length?pie:[{name:"—",v:1,color:C.g200}]} dataKey="v" cx="50%" cy="50%" outerRadius={76} innerRadius={42}>
+                {(pie.length?pie:[{color:C.g200}]).map((e,i)=><Cell key={i} fill={e.color}/>)}
               </Pie>
               <Tooltip/>
             </PieChart>
           </ResponsiveContainer>
           <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:10}}>
-            {PIE_D.map(e=>(
+            {pie.map(e=>(
               <span key={e.name} style={{fontSize:10,display:"flex",alignItems:"center",gap:4,color:C.g500}}>
                 <span style={{width:8,height:8,borderRadius:"50%",background:e.color,display:"inline-block"}}/>
-                {e.name} {e.v}%
+                {e.name} {e.v}
               </span>
             ))}
           </div>
@@ -198,6 +208,7 @@ const OverviewPage = ({requests}) => {
                 <td style={{padding:"10px 12px"}}><Badge status={r.status}/></td>
               </tr>
             ))}
+            {!requests.length&&<tr><td colSpan={6} style={{textAlign:"center",padding:36,color:C.g400}}>Пока нет заявок</td></tr>}
           </tbody>
         </table>
       </Card>
@@ -206,23 +217,35 @@ const OverviewPage = ({requests}) => {
 };
 
 // ── Dashboard Requests ─────────────────────────────────────────────────────────
-const RequestsPage = ({requests, setRequests}) => {
+const RequestsPage = ({requests}) => {
   const [selId, setSelId] = useState(null);
   const [q, setQ] = useState("");
   const [fst, setFst] = useState("all");
   const [comment, setComment] = useState("");
   const sel = requests.find(r=>r.id===selId);
   const rows = requests.filter(r=>{
-    const ms = !q || [r.request_id,r.agent,r.smartcode].some(s=>s.toLowerCase().includes(q.toLowerCase()));
+    const ms = !q || [r.request_id,r.agent,r.smartcode].some(s=>s?.toLowerCase().includes(q.toLowerCase()));
     const mf = fst==="all" || r.status===fst;
     return ms&&mf;
   });
-  const changeStatus = (id,status) => setRequests(p=>p.map(r=>r.id===id?{...r,status,last_updated:"Just now",timeline:[...r.timeline,{a:`→ ${STATUS[status]?.label}`,b:"Owner",t:new Date().toLocaleTimeString("hy-AM",{hour:"2-digit",minute:"2-digit"})}]}:r));
-  const addComment = id => {
+  // Меняем статус через backend (PATCH /api/requests/:id/status) — агент увидит сразу.
+  const changeStatus = async (id,status) => { await updateStatus(id, status); };
+  const addComment = async (id) => {
     if(!comment.trim()) return;
-    const c={id:Date.now(),text:comment,author:"Owner",at:new Date().toLocaleTimeString("hy-AM",{hour:"2-digit",minute:"2-digit"})};
-    setRequests(p=>p.map(r=>r.id===id?{...r,comments:[...r.comments,c]}:r));
+    await apiAddComment(id, comment.trim());
     setComment("");
+  };
+  const exportCsv = () => {
+    const head = ["request_id","date","time","agent","smartcode","change_type","order_value","status","reason"];
+    const esc = v => `"${String(v??"").replace(/"/g,'""')}"`;
+    const lines = [head.join(",")].concat(
+      rows.map(r=>[r.request_id,r.date,r.time,r.agent,r.smartcode,CT[r.change_type],r.order_value,STATUS[r.status]?.label,r.reason].map(esc).join(","))
+    );
+    const blob = new Blob(["﻿"+lines.join("\n")], {type:"text/csv;charset=utf-8;"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "requests.csv"; a.click();
+    URL.revokeObjectURL(url);
   };
   return (
     <div style={{display:"flex",gap:20,height:"calc(100vh - 120px)"}}>
@@ -236,7 +259,7 @@ const RequestsPage = ({requests, setRequests}) => {
             <option value="all">All</option>
             {Object.entries(STATUS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
           </select>
-          <button style={{padding:"9px 14px",borderRadius:10,background:C.blue,color:"white",fontWeight:600,fontSize:13,border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:5,whiteSpace:"nowrap"}}>
+          <button onClick={exportCsv} style={{padding:"9px 14px",borderRadius:10,background:C.blue,color:"white",fontWeight:600,fontSize:13,border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:5,whiteSpace:"nowrap"}}>
             <Download size={13}/> Export
           </button>
         </Card>
@@ -279,7 +302,7 @@ const RequestsPage = ({requests, setRequests}) => {
             <button onClick={()=>setSelId(null)} style={{background:C.g100,border:"none",borderRadius:8,padding:6,cursor:"pointer",display:"flex"}}><X size={15} color={C.g500}/></button>
           </div>
           <div>
-            <div style={{fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:8}}>Change Status (Owner)</div>
+            <div style={{fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:8}}>Change Status</div>
             <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
               {Object.entries(STATUS).map(([k,v])=>(
                 <button key={k} onClick={()=>changeStatus(sel.id,k)} style={{padding:"4px 10px",borderRadius:20,border:`2px solid ${sel.status===k?v.color:"transparent"}`,background:sel.status===k?v.bg:"transparent",color:sel.status===k?v.color:C.g400,fontWeight:700,fontSize:11,cursor:"pointer",transition:"all .15s"}}>
@@ -314,7 +337,7 @@ const RequestsPage = ({requests, setRequests}) => {
           <div>
             <div style={{fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:10}}>Timeline</div>
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              {(requests.find(r=>r.id===sel.id)?.timeline||[]).map((t,i)=>(
+              {(sel.timeline||[]).map((t,i)=>(
                 <div key={i} style={{display:"flex",gap:10,alignItems:"flex-start",fontSize:12}}>
                   <div style={{width:8,height:8,borderRadius:"50%",background:C.blue,marginTop:4,flexShrink:0}}/>
                   <span style={{fontWeight:600,color:C.g700}}>{t.a}</span>
@@ -326,7 +349,7 @@ const RequestsPage = ({requests, setRequests}) => {
           <div>
             <div style={{fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:10}}>🔒 Internal Comments</div>
             <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10}}>
-              {(requests.find(r=>r.id===sel.id)?.comments||[]).map(c=>(
+              {(sel.comments||[]).map(c=>(
                 <div key={c.id} style={{background:C.amberBg,borderRadius:8,padding:"9px 12px",fontSize:12}}>
                   <span style={{fontWeight:600,color:C.amber}}>{c.author}</span>
                   <span style={{color:C.g400}}> · {c.at}</span>
@@ -346,121 +369,155 @@ const RequestsPage = ({requests, setRequests}) => {
 };
 
 // ── Dashboard Reports ──────────────────────────────────────────────────────────
-const ReportsPage = () => (
-  <div style={{display:"flex",flexDirection:"column",gap:20}}>
-    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:18}}>
+const ReportsPage = ({requests, agents}) => {
+  const pie = statusPie(requests);
+  // Считаем заявки по агентам из реальных данных.
+  const counts = {};
+  requests.forEach(r=>{ counts[r.agent]=(counts[r.agent]||0)+1; });
+  const ranked = [...agents].map(a=>({...a,requests:counts[a.code]||0})).sort((a,b)=>b.requests-a.requests);
+  const max = Math.max(1,...ranked.map(a=>a.requests));
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:18}}>
+        <Card style={{padding:24}}>
+          <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Monthly Trend</div>
+          <ResponsiveContainer width="100%" height={220}>
+            <AreaChart data={MONTHLY}>
+              <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.blue} stopOpacity={.2}/><stop offset="95%" stopColor={C.blue} stopOpacity={0}/></linearGradient></defs>
+              <CartesianGrid strokeDasharray="3 3" stroke={C.g100} vertical={false}/>
+              <XAxis dataKey="m" tick={{fontSize:11,fill:C.g400}} axisLine={false} tickLine={false}/>
+              <YAxis tick={{fontSize:11,fill:C.g400}} axisLine={false} tickLine={false}/>
+              <Tooltip contentStyle={{borderRadius:10,border:"none",boxShadow:"0 4px 12px rgba(0,0,0,.1)"}}/>
+              <Area type="monotone" dataKey="v" stroke={C.blue} strokeWidth={2.5} fill="url(#bg)" name="Requests"/>
+            </AreaChart>
+          </ResponsiveContainer>
+        </Card>
+        <Card style={{padding:24}}>
+          <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Status Distribution</div>
+          <ResponsiveContainer width="100%" height={220}>
+            <PieChart>
+              <Pie data={pie.length?pie:[{name:"—",v:1,color:C.g200}]} dataKey="v" cx="50%" cy="50%" outerRadius={90} innerRadius={52}>
+                {(pie.length?pie:[{color:C.g200}]).map((e,i)=><Cell key={i} fill={e.color}/>)}
+              </Pie>
+              <Tooltip/>
+            </PieChart>
+          </ResponsiveContainer>
+          <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"center",marginTop:8}}>
+            {pie.map(e=><span key={e.name} style={{fontSize:11,display:"flex",alignItems:"center",gap:4,color:C.g500}}><span style={{width:8,height:8,borderRadius:"50%",background:e.color,display:"inline-block"}}/>{e.name} {e.v}</span>)}
+          </div>
+        </Card>
+      </div>
       <Card style={{padding:24}}>
-        <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Monthly Trend</div>
-        <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={MONTHLY}>
-            <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={C.blue} stopOpacity={.2}/><stop offset="95%" stopColor={C.blue} stopOpacity={0}/></linearGradient></defs>
-            <CartesianGrid strokeDasharray="3 3" stroke={C.g100} vertical={false}/>
-            <XAxis dataKey="m" tick={{fontSize:11,fill:C.g400}} axisLine={false} tickLine={false}/>
-            <YAxis tick={{fontSize:11,fill:C.g400}} axisLine={false} tickLine={false}/>
-            <Tooltip contentStyle={{borderRadius:10,border:"none",boxShadow:"0 4px 12px rgba(0,0,0,.1)"}}/>
-            <Area type="monotone" dataKey="v" stroke={C.blue} strokeWidth={2.5} fill="url(#bg)" name="Requests"/>
-          </AreaChart>
-        </ResponsiveContainer>
-      </Card>
-      <Card style={{padding:24}}>
-        <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Status Distribution</div>
-        <ResponsiveContainer width="100%" height={220}>
-          <PieChart>
-            <Pie data={PIE_D} dataKey="v" cx="50%" cy="50%" outerRadius={90} innerRadius={52}>
-              {PIE_D.map((e,i)=><Cell key={i} fill={e.color}/>)}
-            </Pie>
-            <Tooltip/>
-          </PieChart>
-        </ResponsiveContainer>
-        <div style={{display:"flex",flexWrap:"wrap",gap:8,justifyContent:"center",marginTop:8}}>
-          {PIE_D.map(e=><span key={e.name} style={{fontSize:11,display:"flex",alignItems:"center",gap:4,color:C.g500}}><span style={{width:8,height:8,borderRadius:"50%",background:e.color,display:"inline-block"}}/>{e.name} {e.v}%</span>)}
+        <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Top Sales Agents</div>
+        <div style={{display:"flex",flexDirection:"column",gap:14}}>
+          {ranked.map((a,i)=>(
+            <div key={a.code} style={{display:"flex",alignItems:"center",gap:14}}>
+              <div style={{width:28,height:28,borderRadius:"50%",background:i===0?C.blue:i===1?C.amber:C.g200,display:"flex",alignItems:"center",justifyContent:"center",color:i<2?"white":C.g500,fontWeight:700,fontSize:12,flexShrink:0}}>{i+1}</div>
+              <div style={{flex:1}}>
+                <div style={{fontSize:13,fontWeight:600,color:C.g900,marginBottom:4}}>{a.name} <span style={{color:C.g400,fontWeight:400}}>({a.code})</span></div>
+                <div style={{height:6,borderRadius:3,background:C.g100,overflow:"hidden"}}>
+                  <div style={{height:"100%",background:i===0?C.blue:i===1?C.amber:C.g300,borderRadius:3,width:`${(a.requests/max)*100}%`,transition:"width .5s"}}/>
+                </div>
+              </div>
+              <div style={{fontSize:20,fontWeight:800,color:C.g700,minWidth:28,textAlign:"right"}}>{a.requests}</div>
+            </div>
+          ))}
+          {!ranked.length&&<div style={{color:C.g400,fontSize:13}}>Нет агентов</div>}
         </div>
       </Card>
     </div>
-    <Card style={{padding:24}}>
-      <div style={{fontWeight:700,fontSize:15,color:C.g900,marginBottom:18}}>Top Sales Agents</div>
-      <div style={{display:"flex",flexDirection:"column",gap:14}}>
-        {AGENTS.map((a,i)=>(
-          <div key={a.code} style={{display:"flex",alignItems:"center",gap:14}}>
-            <div style={{width:28,height:28,borderRadius:"50%",background:i===0?C.blue:i===1?C.amber:C.g200,display:"flex",alignItems:"center",justifyContent:"center",color:i<2?"white":C.g500,fontWeight:700,fontSize:12,flexShrink:0}}>{i+1}</div>
-            <div style={{flex:1}}>
-              <div style={{fontSize:13,fontWeight:600,color:C.g900,marginBottom:4}}>{a.name} <span style={{color:C.g400,fontWeight:400}}>({a.code})</span></div>
-              <div style={{height:6,borderRadius:3,background:C.g100,overflow:"hidden"}}>
-                <div style={{height:"100%",background:i===0?C.blue:i===1?C.amber:C.g300,borderRadius:3,width:`${(a.requests/28)*100}%`,transition:"width .5s"}}/>
-              </div>
-            </div>
-            <div style={{fontSize:20,fontWeight:800,color:C.g700,minWidth:28,textAlign:"right"}}>{a.requests}</div>
-          </div>
-        ))}
-      </div>
-    </Card>
-  </div>
-);
+  );
+};
 
 // ── Dashboard Users ────────────────────────────────────────────────────────────
-const UsersPage = () => (
-  <div style={{display:"flex",flexDirection:"column",gap:22}}>
-    <Card style={{padding:24}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
-        <div style={{fontWeight:700,fontSize:15,color:C.g900}}>Admin Users</div>
-        <button style={{padding:"8px 14px",borderRadius:8,background:C.blue,color:"white",fontWeight:600,fontSize:13,border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}><Plus size={13}/> Add Admin</button>
-      </div>
-      <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
-        <thead><tr style={{borderBottom:`1px solid ${C.g100}`}}>
-          {["Name","Email","Role","Actions"].map(h=><th key={h} style={{textAlign:"left",padding:"8px 12px",fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em"}}>{h}</th>)}
-        </tr></thead>
-        <tbody>
-          {ADMINS.map(a=>(
-            <tr key={a.id} style={{borderBottom:`1px solid ${C.g50}`}}>
-              <td style={{padding:"12px",fontWeight:600,color:C.g900}}>{a.name}</td>
-              <td style={{padding:"12px",color:C.g500}}>{a.email}</td>
-              <td style={{padding:"12px"}}>
-                <span style={{padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700,background:a.role==="owner"?C.blueLight:a.role==="admin"?C.amberBg:C.g100,color:a.role==="owner"?C.blue:a.role==="admin"?C.amber:C.g500,textTransform:"capitalize"}}>{a.role}</span>
-              </td>
-              <td style={{padding:"12px"}}>{a.role!=="owner"?<button style={{background:"none",border:"none",cursor:"pointer",color:C.red2,fontSize:12,fontWeight:600}}>Remove</button>:<span style={{fontSize:11,color:C.g300}}>You (Owner)</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
-    <Card style={{padding:24}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
-        <div style={{fontWeight:700,fontSize:15,color:C.g900}}>Sales Agents</div>
-        <button style={{padding:"8px 14px",borderRadius:8,background:C.blue,color:"white",fontWeight:600,fontSize:13,border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}><Plus size={13}/> Add Agent</button>
-      </div>
-      <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
-        <thead><tr style={{borderBottom:`1px solid ${C.g100}`}}>
-          {["Code","Name","Region","Phone","Status","Requests","Actions"].map(h=><th key={h} style={{textAlign:"left",padding:"8px 12px",fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em"}}>{h}</th>)}
-        </tr></thead>
-        <tbody>
-          {AGENTS.map(a=>(
-            <tr key={a.code} style={{borderBottom:`1px solid ${C.g50}`}}>
-              <td style={{padding:"12px",fontWeight:700,color:C.blue}}>{a.code}</td>
-              <td style={{padding:"12px",fontWeight:600,color:C.g900}}>{a.name}</td>
-              <td style={{padding:"12px",color:C.g500}}>{a.region}</td>
-              <td style={{padding:"12px",color:C.g500}}>{a.phone}</td>
-              <td style={{padding:"12px"}}><span style={{padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700,background:a.status==="active"?C.greenBg:C.redBg,color:a.status==="active"?C.green:C.red2}}>{a.status}</span></td>
-              <td style={{padding:"12px",fontWeight:700,color:C.g900}}>{a.requests}</td>
-              <td style={{padding:"12px"}}>
-                <div style={{display:"flex",gap:8}}>
-                  <button style={{background:"none",border:"none",cursor:"pointer",color:C.blue,fontSize:12,fontWeight:600}}>Edit</button>
-                  <button style={{background:"none",border:"none",cursor:"pointer",color:a.status==="active"?C.amber:C.green,fontSize:12,fontWeight:600}}>{a.status==="active"?"Disable":"Enable"}</button>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
-  </div>
-);
+const UsersPage = ({agents, admins}) => {
+  const [adding, setAdding] = useState(false);
+  const [na, setNa] = useState({code:"",name:"",region:"",phone:""});
+  const [busy, setBusy] = useState(false);
+
+  const addAgent = async () => {
+    const code = na.code.trim().toUpperCase();
+    if(!code){ alert("Укажите код агента (напр. X4)"); return; }
+    setBusy(true);
+    const res = await apiAddAgent({ code, name:na.name.trim(), region:na.region.trim(), phone:na.phone.trim() });
+    setBusy(false);
+    if(!res.ok){ alert(res.error || "Не удалось добавить (возможно, такой код уже есть)."); return; }
+    setNa({code:"",name:"",region:"",phone:""}); setAdding(false);
+  };
+  const toggle = async (a) => {
+    await toggleAgent(a.code, a.status==="active" ? "inactive" : "active");
+  };
+
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:22}}>
+      <Card style={{padding:24}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+          <div style={{fontWeight:700,fontSize:15,color:C.g900}}>Admin Users</div>
+          <span style={{fontSize:11,color:C.g400}}>email + пароль, добавляются на сервере</span>
+        </div>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+          <thead><tr style={{borderBottom:`1px solid ${C.g100}`}}>
+            {["Name","Email","Role"].map(h=><th key={h} style={{textAlign:"left",padding:"8px 12px",fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em"}}>{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {admins.map(a=>(
+              <tr key={a.id} style={{borderBottom:`1px solid ${C.g50}`}}>
+                <td style={{padding:"12px",fontWeight:600,color:C.g900}}>{a.name}</td>
+                <td style={{padding:"12px",color:C.g500}}>{a.email}</td>
+                <td style={{padding:"12px"}}>
+                  <span style={{padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700,background:a.role==="owner"?C.blueLight:a.role==="admin"?C.amberBg:C.g100,color:a.role==="owner"?C.blue:a.role==="admin"?C.amber:C.g500,textTransform:"capitalize"}}>{a.role}</span>
+                </td>
+              </tr>
+            ))}
+            {!admins.length&&<tr><td colSpan={3} style={{padding:16,color:C.g400}}>—</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+      <Card style={{padding:24}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+          <div style={{fontWeight:700,fontSize:15,color:C.g900}}>Sales Agents</div>
+          <button onClick={()=>setAdding(v=>!v)} style={{padding:"8px 14px",borderRadius:8,background:C.blue,color:"white",fontWeight:600,fontSize:13,border:"none",cursor:"pointer",display:"flex",alignItems:"center",gap:6}}><Plus size={13}/> Add Agent</button>
+        </div>
+        {adding&&(
+          <div style={{display:"grid",gridTemplateColumns:"90px 1fr 1fr 1fr auto",gap:8,alignItems:"center",marginBottom:16,background:C.g50,padding:12,borderRadius:10}}>
+            <input value={na.code} onChange={e=>setNa({...na,code:e.target.value})} placeholder="Код (X4)" style={inp({padding:"8px 10px"})}/>
+            <input value={na.name} onChange={e=>setNa({...na,name:e.target.value})} placeholder="Имя" style={inp({padding:"8px 10px"})}/>
+            <input value={na.region} onChange={e=>setNa({...na,region:e.target.value})} placeholder="Регион" style={inp({padding:"8px 10px"})}/>
+            <input value={na.phone} onChange={e=>setNa({...na,phone:e.target.value})} placeholder="Телефон" style={inp({padding:"8px 10px"})}/>
+            <button onClick={addAgent} disabled={busy} style={{padding:"8px 14px",borderRadius:8,background:busy?C.g300:C.green,color:"white",border:"none",cursor:"pointer",fontSize:13,fontWeight:600}}>{busy?"…":"Save"}</button>
+          </div>
+        )}
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
+          <thead><tr style={{borderBottom:`1px solid ${C.g100}`}}>
+            {["Code","Name","Region","Phone","Status","Actions"].map(h=><th key={h} style={{textAlign:"left",padding:"8px 12px",fontSize:11,fontWeight:700,color:C.g400,textTransform:"uppercase",letterSpacing:"0.05em"}}>{h}</th>)}
+          </tr></thead>
+          <tbody>
+            {agents.map(a=>(
+              <tr key={a.code} style={{borderBottom:`1px solid ${C.g50}`}}>
+                <td style={{padding:"12px",fontWeight:700,color:C.blue}}>{a.code}</td>
+                <td style={{padding:"12px",fontWeight:600,color:C.g900}}>{a.name}</td>
+                <td style={{padding:"12px",color:C.g500}}>{a.region}</td>
+                <td style={{padding:"12px",color:C.g500}}>{a.phone}</td>
+                <td style={{padding:"12px"}}><span style={{padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700,background:a.status==="active"?C.greenBg:C.redBg,color:a.status==="active"?C.green:C.red2}}>{a.status}</span></td>
+                <td style={{padding:"12px"}}>
+                  <button onClick={()=>toggle(a)} style={{background:"none",border:"none",cursor:"pointer",color:a.status==="active"?C.amber:C.green,fontSize:12,fontWeight:600}}>{a.status==="active"?"Disable":"Enable"}</button>
+                </td>
+              </tr>
+            ))}
+            {!agents.length&&<tr><td colSpan={6} style={{padding:16,color:C.g400}}>Нет агентов</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+};
 
 // ── Dashboard Settings ─────────────────────────────────────────────────────────
 const SettingsPage = () => {
   const sections = [
     {title:"System",      items:[["App Name","Pepsi Order Change Management System","text"],["Organization","Pepsi Armenia","text"],["Language","Armenian (Հայ)","text"],["Time Zone","Asia/Yerevan (UTC+4)","text"]]},
-    {title:"Notifications",items:[["Email Notifications","Enabled","toggle"],["Push Notifications","Enabled","toggle"],["Notification Sound","Enabled","toggle"],["Auto-refresh interval","5 seconds","text"]]},
-    {title:"Security",    items:[["Max Login Attempts","5 / minute","text"],["Session Timeout","8 hours","text"],["Duplicate Request Window","30 seconds","text"],["HTTPS Enforced","Yes","text"]]},
+    {title:"Notifications",items:[["Email Notifications","Enabled","toggle"],["Push Notifications","Enabled","toggle"],["Notification Sound","Enabled","toggle"],["Auto-refresh interval","Realtime","text"]]},
+    {title:"Security",    items:[["Session Timeout","8 hours","text"],["HTTPS Enforced","Yes","text"]]},
   ];
   return (
     <div style={{display:"flex",flexDirection:"column",gap:18,maxWidth:580}}>
@@ -490,12 +547,12 @@ const NAV_ITEMS = [
   {id:"settings", Icon:Settings,  label:"Settings"   },
 ];
 
-const Dashboard = ({requests, setRequests, onLogout}) => {
+const Dashboard = ({requests, agents, admins, notifs=[], userEmail, onLogout}) => {
   const [page, setPage]     = useState("overview");
   const [collapsed, setCol] = useState(false);
   const [notifOpen, setNO]  = useState(false);
-  const [notifs, setNotifs] = useState(INIT_NOTIFS);
-  const unread = notifs.filter(n=>!n.read).length;
+  // Уведомления приходят с backend (новые заявки от агентов).
+  const notifList = notifs.map(n=>({ id:n.id, text:n.text, time: n.created_at ? new Date(n.created_at).toLocaleTimeString("hy-AM",{hour:"2-digit",minute:"2-digit"}) : (n.time||"") }));
   const titles = {overview:"Dashboard",requests:"Requests",reports:"Reports",users:"Users & Permissions",settings:"Settings"};
   return (
     <div style={{display:"flex",height:"100vh",overflow:"hidden",position:"relative"}}>
@@ -520,20 +577,18 @@ const Dashboard = ({requests, setRequests, onLogout}) => {
           })}
         </div>
         <div style={{padding:"10px 6px",borderTop:"1px solid rgba(255,255,255,.1)"}}>
-          {[{icon:LogOut,label:"Logout",fn:onLogout}].map(({icon:Icon,label,fn})=>(
-            <div key={label} onClick={fn} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 10px",borderRadius:10,cursor:"pointer",marginBottom:3,transition:"all .15s"}}
-              onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.08)"}
-              onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-              <Icon size={16} color="rgba(255,255,255,.5)"/>
-              {!collapsed&&<span style={{fontSize:13,color:"rgba(255,255,255,.55)",whiteSpace:"nowrap"}}>{label}</span>}
-            </div>
-          ))}
+          <div onClick={onLogout} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 10px",borderRadius:10,cursor:"pointer",marginBottom:3,transition:"all .15s"}}
+            onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.08)"}
+            onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
+            <LogOut size={16} color="rgba(255,255,255,.5)"/>
+            {!collapsed&&<span style={{fontSize:13,color:"rgba(255,255,255,.55)",whiteSpace:"nowrap"}}>Logout</span>}
+          </div>
           {!collapsed&&(
             <div style={{marginTop:10,padding:"11px 12px",background:"rgba(255,255,255,.08)",borderRadius:10}}>
-              <div style={{fontSize:11,fontWeight:700,color:"white"}}>Armen Petrosyan</div>
+              <div style={{fontSize:11,fontWeight:700,color:"white",overflow:"hidden",textOverflow:"ellipsis"}}>{userEmail}</div>
               <div style={{display:"flex",alignItems:"center",gap:4,marginTop:3}}>
                 <Shield size={10} color={C.amber}/>
-                <span style={{fontSize:10,color:C.amber,fontWeight:800}}>OWNER</span>
+                <span style={{fontSize:10,color:C.amber,fontWeight:800}}>OFFICE</span>
               </div>
             </div>
           )}
@@ -555,40 +610,38 @@ const Dashboard = ({requests, setRequests, onLogout}) => {
           <div style={{position:"relative"}}>
             <button onClick={()=>setNO(p=>!p)} style={{background:notifOpen?C.blueLight:"transparent",border:"none",borderRadius:10,padding:8,cursor:"pointer",position:"relative",display:"flex"}}>
               <Bell size={19} color={notifOpen?C.blue:C.g500}/>
-              {unread>0&&<span style={{position:"absolute",top:4,right:4,width:16,height:16,borderRadius:"50%",background:C.red2,color:"white",fontSize:9,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{unread}</span>}
+              {notifList.length>0&&<span style={{position:"absolute",top:4,right:4,width:16,height:16,borderRadius:"50%",background:C.red2,color:"white",fontSize:9,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{notifList.length}</span>}
             </button>
             {notifOpen&&(
               <div style={{position:"absolute",top:"calc(100% + 8px)",right:0,width:310,background:"white",borderRadius:14,boxShadow:"0 8px 32px rgba(0,0,0,.14)",border:`1px solid ${C.g100}`,zIndex:100,overflow:"hidden"}}>
-                <div style={{padding:"12px 16px",borderBottom:`1px solid ${C.g100}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                  <span style={{fontWeight:700,color:C.g900,fontSize:14}}>Notifications</span>
-                  <button onClick={()=>setNotifs(p=>p.map(n=>({...n,read:true})))} style={{fontSize:12,color:C.blue,background:"none",border:"none",cursor:"pointer",fontWeight:600}}>Mark all read</button>
-                </div>
-                {notifs.map(n=>(
-                  <div key={n.id} onClick={()=>setNotifs(p=>p.map(nx=>nx.id===n.id?{...nx,read:true}:nx))} style={{padding:"11px 16px",borderBottom:`1px solid ${C.g50}`,background:n.read?"transparent":C.blueLight,cursor:"pointer",display:"flex",gap:10,alignItems:"flex-start"}}>
-                    <div style={{width:8,height:8,borderRadius:"50%",background:n.read?"transparent":C.blue,marginTop:4,flexShrink:0,border:n.read?`1px solid ${C.g200}`:"none"}}/>
+                <div style={{padding:"12px 16px",borderBottom:`1px solid ${C.g100}`,fontWeight:700,color:C.g900,fontSize:14}}>Уведомления</div>
+                {notifList.map(n=>(
+                  <div key={n.id} style={{padding:"11px 16px",borderBottom:`1px solid ${C.g50}`,display:"flex",gap:10,alignItems:"flex-start"}}>
+                    <div style={{width:8,height:8,borderRadius:"50%",background:C.blue,marginTop:4,flexShrink:0}}/>
                     <div>
-                      <div style={{fontSize:13,color:C.g900,fontWeight:n.read?400:600}}>{n.text}</div>
+                      <div style={{fontSize:13,color:C.g900,fontWeight:600}}>{n.text}</div>
                       <div style={{fontSize:11,color:C.g400,marginTop:2}}>{n.time}</div>
                     </div>
                   </div>
                 ))}
+                {!notifList.length&&<div style={{padding:16,color:C.g400,fontSize:13}}>Пока пусто</div>}
               </div>
             )}
           </div>
           {/* Profile */}
-          <div style={{display:"flex",alignItems:"center",gap:10,padding:"6px 12px",borderRadius:10,background:C.g50,cursor:"pointer"}}>
-            <div style={{width:30,height:30,borderRadius:"50%",background:`linear-gradient(135deg,${C.blue},${C.blueDark})`,display:"flex",alignItems:"center",justifyContent:"center",color:"white",fontWeight:700,fontSize:11}}>AP</div>
+          <div style={{display:"flex",alignItems:"center",gap:10,padding:"6px 12px",borderRadius:10,background:C.g50}}>
+            <div style={{width:30,height:30,borderRadius:"50%",background:`linear-gradient(135deg,${C.blue},${C.blueDark})`,display:"flex",alignItems:"center",justifyContent:"center",color:"white",fontWeight:700,fontSize:11}}>{(userEmail||"?").slice(0,2).toUpperCase()}</div>
             <div>
-              <div style={{fontSize:12,fontWeight:700,color:C.g900}}>Armen P.</div>
-              <div style={{fontSize:10,color:C.amber,fontWeight:800}}>OWNER</div>
+              <div style={{fontSize:12,fontWeight:700,color:C.g900,maxWidth:120,overflow:"hidden",textOverflow:"ellipsis"}}>{userEmail}</div>
+              <div style={{fontSize:10,color:C.amber,fontWeight:800}}>OFFICE</div>
             </div>
           </div>
         </div>
         <div style={{flex:1,overflow:"auto",padding:22}}>
           {page==="overview" &&<OverviewPage requests={requests}/>}
-          {page==="requests" &&<RequestsPage requests={requests} setRequests={setRequests}/>}
-          {page==="reports"  &&<ReportsPage/>}
-          {page==="users"    &&<UsersPage/>}
+          {page==="requests" &&<RequestsPage requests={requests}/>}
+          {page==="reports"  &&<ReportsPage  requests={requests} agents={agents}/>}
+          {page==="users"    &&<UsersPage    agents={agents} admins={admins}/>}
           {page==="settings" &&<SettingsPage/>}
         </div>
       </div>
@@ -596,20 +649,43 @@ const Dashboard = ({requests, setRequests, onLogout}) => {
   );
 };
 
-
 // ── Root: this whole file IS the Management Dashboard link ─────────────────
 export default function App() {
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [requests, setRequests] = useState(INIT_REQUESTS);
+  const [user, setUser]         = useState(() => currentUser());
+  const [requests, setRequests] = useState([]);
+  const [agents, setAgents]     = useState([]);
+  const [admins, setAdmins]     = useState([]);
+  const [notifs, setNotifs]     = useState([]);
 
-  if (!loggedIn)
-    return <LoginPage onLogin={() => setLoggedIn(true)} />;
+  // Когда вошли — грузим данные с backend и подписываемся на real-time (Socket.IO).
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const loadReq    = async () => { const d = await listRequests();     if (active) setRequests(d); };
+    const loadAgents = async () => { const d = await listAgents();       if (active) setAgents(d); };
+    const loadAdmins = async () => { const d = await listAdmins();       if (active) setAdmins(d); };
+    const loadNotifs = async () => { const d = await listNotifications(); if (active) setNotifs(d); };
+    loadReq(); loadAgents(); loadAdmins(); loadNotifs();
+    const onChange = () => { loadReq(); loadAgents(); loadNotifs(); };
+    const unsub = subscribe(onChange, loadNotifs);
+    return () => { active = false; unsub && unsub(); };
+  }, [user]);
+
+  const handleLogout = () => { logout(); setUser(null); };
+
+  if (!user) return (<>{DEMO && <DemoBanner/>}<LoginPage onLogin={setUser}/></>);
 
   return (
-    <Dashboard
-      requests={requests}
-      setRequests={setRequests}
-      onLogout={() => setLoggedIn(false)}
-    />
+    <>
+      {DEMO && <DemoBanner/>}
+      <Dashboard
+        requests={requests}
+        agents={agents}
+        admins={admins}
+        notifs={notifs}
+        userEmail={user.email}
+        onLogout={handleLogout}
+      />
+    </>
   );
 }
